@@ -1,0 +1,969 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>3D 粒子手势交互系统 - 实时手势控制</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { 
+            margin: 0; 
+            overflow: hidden; 
+            background: linear-gradient(135deg, #0c0c0c 0%, #1a1a2e 50%, #16213e 100%);
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            color: #ffffff;
+        }
+        canvas { 
+            display: block; 
+            cursor: grab;
+        }
+        canvas:active { cursor: grabbing; }
+
+        /* 主控制面板 */
+        #control-panel {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            width: 320px;
+            background: rgba(0, 0, 0, 0.85);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            border-radius: 12px;
+            padding: 20px;
+            z-index: 100;
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+        }
+
+        .panel-section {
+            margin-bottom: 20px;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+            padding-bottom: 15px;
+        }
+
+        .panel-section:last-child {
+            border-bottom: none;
+            margin-bottom: 0;
+            padding-bottom: 0;
+        }
+
+        .section-title {
+            font-size: 14px;
+            font-weight: 600;
+            color: #00ffff;
+            margin-bottom: 12px;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+
+        /* 手势状态指示器 */
+        #gesture-status {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            background: rgba(0, 0, 0, 0.8);
+            backdrop-filter: blur(10px);
+            border-radius: 8px;
+            padding: 15px;
+            z-index: 100;
+            border-left: 4px solid #00ffff;
+        }
+
+        .status-item {
+            display: flex;
+            align-items: center;
+            margin-bottom: 8px;
+            font-size: 13px;
+        }
+
+        .status-indicator {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            margin-right: 10px;
+            transition: all 0.3s ease;
+        }
+
+        .status-text {
+            color: #ccc;
+        }
+
+        .status-value {
+            color: #00ffff;
+            font-weight: 600;
+            margin-left: auto;
+        }
+
+        /* 按钮样式 */
+        .btn {
+            background: linear-gradient(135deg, #00ffff 0%, #0080ff 100%);
+            border: none;
+            color: white;
+            padding: 8px 16px;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 12px;
+            font-weight: 600;
+            transition: all 0.3s ease;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        .btn:hover {
+            transform: translateY(-1px);
+            box-shadow: 0 4px 12px rgba(0, 255, 255, 0.4);
+        }
+
+        .btn:active {
+            transform: translateY(0);
+        }
+
+        .btn-fullscreen {
+            position: absolute;
+            bottom: 20px;
+            right: 20px;
+            background: rgba(255, 255, 255, 0.1);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            width: 40px;
+            height: 40px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            z-index: 100;
+            cursor: pointer;
+            transition: all 0.3s ease;
+        }
+
+        .btn-fullscreen:hover {
+            background: rgba(255, 255, 255, 0.2);
+            transform: scale(1.1);
+        }
+
+        /* 选择器样式 */
+        select, input[type="range"] {
+            width: 100%;
+            background: rgba(255, 255, 255, 0.1);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            border-radius: 6px;
+            padding: 8px 12px;
+            color: white;
+            font-size: 12px;
+            margin-bottom: 10px;
+        }
+
+        select:focus, input[type="range"]:focus {
+            outline: none;
+            border-color: #00ffff;
+        }
+
+        /* 颜色选择器 */
+        .color-picker-container {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        input[type="color"] {
+            width: 40px;
+            height: 30px;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            background: transparent;
+        }
+
+        /* 加载动画 */
+        #loader {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: #000;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            color: #00ffff;
+            flex-direction: column;
+            z-index: 999;
+            transition: opacity 0.5s;
+        }
+
+        /* UI提示 */
+        .ui-hint {
+            position: absolute;
+            bottom: 70px;
+            right: 20px;
+            background: rgba(0, 0, 0, 0.7);
+            color: #aaa;
+            padding: 8px 12px;
+            border-radius: 6px;
+            font-size: 12px;
+            z-index: 100;
+            border-left: 3px solid #00ffff;
+            transition: opacity 0.3s ease;
+        }
+
+        .loader-spinner {
+            width: 40px;
+            height: 40px;
+            border: 4px solid rgba(0, 255, 255, 0.3);
+            border-top: 4px solid #00ffff;
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+            margin-bottom: 20px;
+        }
+
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+
+        /* 响应式设计 */
+        @media (max-width: 768px) {
+            #control-panel {
+                width: 280px;
+                right: 10px;
+                top: 10px;
+            }
+            
+            #gesture-status {
+                left: 10px;
+                top: 10px;
+            }
+        }
+    </style>
+
+    <!-- Three.js 库 -->
+</head>
+<body>
+
+    <div id="loader">
+        <div class="loader-spinner"></div>
+        <div style="font-size: 18px; margin-bottom: 10px;">系统初始化中...</div>
+        <div style="font-size: 12px; opacity: 0.7;">正在连接手势识别服务器</div>
+    </div>
+
+    <!-- 手势状态指示器 -->
+    <div id="gesture-status">
+        <div class="status-item">
+            <div class="status-indicator" id="connection-indicator"></div>
+            <span class="status-text">服务器连接</span>
+            <span class="status-value" id="connection-status">连接中...</span>
+        </div>
+        <div class="status-item">
+            <div class="status-indicator" id="hand-indicator"></div>
+            <span class="status-text">手势检测</span>
+            <span class="status-value" id="hand-status">等待中</span>
+        </div>
+        <div class="status-item">
+            <div class="status-indicator" id="openness-indicator"></div>
+            <span class="status-text">手掌张开度</span>
+            <span class="status-value" id="openness-value">0.00</span>
+        </div>
+    </div>
+
+    <!-- 主控制面板 -->
+    <div id="control-panel">
+        <div class="panel-section">
+            <div class="section-title">粒子模型</div>
+            <select id="shape-selector">
+                <option value="heart">❤️ 爱心</option>
+                <option value="flower">🌺 花朵</option>
+                <option value="saturn" selected>🪐 土星</option>
+                <option value="fireworks">🎆 烟花</option>
+                <option value="galaxy">🌌 星系</option>
+                <option value="sphere">🔵 球体</option>
+            </select>
+        </div>
+
+        <div class="panel-section">
+            <div class="section-title">粒子颜色</div>
+            <div class="color-picker-container">
+                <input type="color" id="color-picker" value="#00ffff">
+                <span style="font-size: 12px;">选择颜色</span>
+            </div>
+        </div>
+
+        <div class="panel-section">
+            <div class="section-title">粒子设置</div>
+            <label style="font-size: 12px; display: block; margin-bottom: 5px;">粒子数量: <span id="particle-count-value">15000</span></label>
+            <input type="range" id="particle-count" min="5000" max="30000" step="1000" value="15000">
+            
+            <label style="font-size: 12px; display: block; margin-bottom: 5px; margin-top: 15px;">粒子大小: <span id="particle-size-value">0.15</span></label>
+            <input type="range" id="particle-size" min="0.05" max="0.5" step="0.01" value="0.15">
+            
+            <label style="font-size: 12px; display: block; margin-bottom: 5px; margin-top: 15px;">发光强度: <span id="bloom-value">2.0</span></label>
+            <input type="range" id="bloom-strength" min="0" max="5" step="0.1" value="2.0">
+        </div>
+
+        <div class="panel-section">
+            <div class="section-title">手势控制</div>
+            <button class="btn" id="calibrate-btn">校准手势</button>
+            <div style="margin-top: 10px; font-size: 11px; opacity: 0.8;">
+                🖐️ 张开手掌 = 粒子扩散<br>
+                👊 握紧拳头 = 粒子聚合
+            </div>
+        </div>
+    </div>
+
+    <!-- 全屏按钮 -->
+    <div class="btn-fullscreen" id="fullscreen-btn">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
+            <path d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z"/>
+        </svg>
+    </div>
+
+    <!-- UI提示 -->
+    <div class="ui-hint" id="ui-hint">按 H 键隐藏/显示界面</div>
+
+    <!-- 视频预览（调试用） -->
+    <div id="video-preview" style="position: absolute; bottom: 20px; left: 20px; width: 160px; height: 120px; background: rgba(0,0,0,0.8); border-radius: 8px; overflow: hidden; display: none;">
+        <img id="video-stream" style="width: 100%; height: 100%; object-fit: cover;">
+    </div>
+
+    <script type="module">
+        import * as THREE from './frontend/three.cjs/three.module.js';
+        import { OrbitControls } from './frontend/three.cjs/OrbitControls.js';
+        import { EffectComposer } from './frontend/three.cjs/EffectComposer.js';
+        import { RenderPass } from './frontend/three.cjs/RenderPass.js';
+        import { UnrealBloomPass } from './frontend/three.cjs/UnrealBloomPass.js';
+
+        // --- 配置参数 ---
+        const CONFIG = {
+            particleCount: 20000,
+            particleSize: 0.12,
+            bloomStrength: 2.5,
+            color: '#00ffff',
+            lerpSpeed: 0.05,
+            currentShape: 'saturn',
+            noiseStrength: 0.2,
+            serverUrl: 'http://localhost:5000'
+        };
+
+        // --- 全局变量 ---
+        let scene, camera, renderer, composer, controls;
+        let particleSystem, geometry;
+        let shapePositions = null;
+        let snowPositions = null;
+        let handOpenFactor = 0.0;  // 初始为0，显示目标形状而不是飞雪状态
+        let clock = new THREE.Clock();
+        let isServerConnected = false;
+        let lastGestureData = null;
+        let gestureUpdateInterval = null;
+
+        // --- 初始化 Three.js ---
+        function init() {
+            // 场景
+            scene = new THREE.Scene();
+            scene.fog = new THREE.FogExp2(0x000000, 0.02); // 黑色雾气增加深邃感
+
+            // 相机
+            camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 1000);
+            camera.position.z = 40;
+            camera.position.y = 10;
+
+            // 渲染器
+            renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(window.devicePixelRatio);
+            renderer.toneMapping = THREE.ReinhardToneMapping;
+            document.body.appendChild(renderer.domElement);
+
+            // 控制器
+            controls = new OrbitControls(camera, renderer.domElement);
+            controls.enableDamping = true;
+            controls.autoRotate = true;
+            controls.autoRotateSpeed = 0.5;
+
+            // 后期处理 (Bloom 发光)
+            const renderScene = new RenderPass(scene, camera);
+            const bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 1.5, 0.4, 0.85);
+            bloomPass.threshold = 0;
+            bloomPass.strength = CONFIG.bloomStrength;
+            bloomPass.radius = 0.5;
+
+            composer = new EffectComposer(renderer);
+            composer.addPass(renderScene);
+            composer.addPass(bloomPass);
+
+            // 创建粒子系统
+            createParticles();
+
+            // 初始化 UI
+            initUI();
+
+            // 窗口监听
+            window.addEventListener('resize', onWindowResize);
+
+            // 开始渲染循环
+            animate();
+        }
+
+        // --- 粒子系统核心 ---
+        function createParticles() {
+            const count = CONFIG.particleCount;
+            geometry = new THREE.BufferGeometry();
+
+            const positions = new Float32Array(count * 3);
+            const colors = new Float32Array(count * 3);
+
+            shapePositions = new Float32Array(count * 3);
+            snowPositions = new Float32Array(count * 3);
+
+            const baseColor = new THREE.Color(CONFIG.color);
+
+            // 生成默认形状 (爱心)
+            generateTargetShape(CONFIG.currentShape);
+
+            for (let i = 0; i < count; i++) {
+                // 初始位置直接设置为目标形状位置，避免显示为正方体
+                positions[i * 3] = shapePositions[i * 3] || 0;
+                positions[i * 3 + 1] = shapePositions[i * 3 + 1] || 0;
+                positions[i * 3 + 2] = shapePositions[i * 3 + 2] || 0;
+
+                // 颜色 (带有轻微的随机亮度变化)
+                colors[i * 3] = baseColor.r;
+                colors[i * 3 + 1] = baseColor.g;
+                colors[i * 3 + 2] = baseColor.b;
+
+                // 预计算 "飞雪/扩散" 状态的目标位置 (全屏随机分布)
+                snowPositions[i * 3] = (Math.random() - 0.5) * 120; // 宽范围 X
+                snowPositions[i * 3 + 1] = (Math.random() - 0.5) * 80;  // 宽范围 Y
+                snowPositions[i * 3 + 2] = (Math.random() - 0.5) * 60;  // 宽范围 Z
+            }
+
+            geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+            geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+
+            // 生成纹理 (程序化生成一个发光点)
+            const texture = createGlowTexture();
+
+            const material = new THREE.PointsMaterial({
+                size: CONFIG.particleSize,
+                map: texture,
+                vertexColors: true,
+                blending: THREE.AdditiveBlending, // 关键：叠加混合模式产生强烈发光
+                depthWrite: false,
+                transparent: true,
+                opacity: 0.9
+            });
+
+            particleSystem = new THREE.Points(geometry, material);
+            scene.add(particleSystem);
+        }
+
+        function createGlowTexture() {
+            const canvas = document.createElement('canvas');
+            canvas.width = 32; canvas.height = 32;
+            const ctx = canvas.getContext('2d');
+            const grad = ctx.createRadialGradient(16, 16, 0, 16, 16, 16);
+            grad.addColorStop(0, 'rgba(255, 255, 255, 1)');
+            grad.addColorStop(0.4, 'rgba(255, 255, 255, 0.5)');
+            grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+            ctx.fillStyle = grad;
+            ctx.fillRect(0, 0, 32, 32);
+            const texture = new THREE.Texture(canvas);
+            texture.needsUpdate = true;
+            return texture;
+        }
+
+        // --- 形状生成逻辑 ---        
+        function generateTargetShape(type) {
+            const count = CONFIG.particleCount;
+            const arr = shapePositions;
+            // 添加统一的缩放因子，缩小所有粒子模型的比例
+            const scaleFactor = 0.7;
+
+            // 辅助函数：生成斐波那契球面分布
+            function fibonacciSphere(n, radius) {
+                const points = [];
+                const phi = Math.PI * (3.0 - Math.sqrt(5.0)); // 黄金角
+
+                for (let i = 0; i < n; i++) {
+                    const y = 1 - (i / (n - 1)) * 2;
+                    const radiusAtY = Math.sqrt(1 - y * y);
+                    const theta = phi * i;
+
+                    const x = Math.cos(theta) * radiusAtY;
+                    const z = Math.sin(theta) * radiusAtY;
+
+                    points.push({ x: x * radius, y: y * radius, z: z * radius });
+                }
+                return points;
+            }
+
+            // 根据类型生成坐标
+            if (type === 'heart') {
+                // 爱心形状 - 均匀分布的爱心曲线
+                const points = [];
+                for (let i = 0; i < count; i++) {
+                    const t = (i / count) * Math.PI * 2;
+                    const x = 16 * Math.pow(Math.sin(t), 3);
+                    const y = 13 * Math.cos(t) - 5 * Math.cos(2*t) - 2 * Math.cos(3*t) - Math.cos(4*t);
+                    const z = Math.sin(t * 3) * 0.2;
+                    points.push({ x: x, y: y, z: z });
+                }
+                // 绘制爱心轮廓
+                for (let i = 0; i < count; i++) {
+                    const i3 = i * 3;
+                    arr[i3] = points[i].x * 0.2; // 缩小爱心形状比例
+                    arr[i3 + 1] = points[i].y * 0.2;
+                    arr[i3 + 2] = points[i].z * 0.2;
+                }
+            }
+            else if (type === 'flower') {
+                // 花朵形状 - 多层花瓣
+                const petals = 6;
+                const layers = 3;
+                for (let i = 0; i < count; i++) {
+                    const i3 = i * 3;
+                    const angle = (i / count) * Math.PI * 2 * petals;
+                    const layer = Math.floor((i / count) * layers);
+                    const radius = (4 - layer * 1.5) * Math.sin(petals * angle); // 缩小花朵半径
+                    // 使用局部变量避免作用域冲突
+                    const x = radius * Math.cos(angle);
+                    const z = radius * Math.sin(angle);
+                    const y = layer * 0.6; // 缩小花朵高度
+                    arr[i3] = x;
+                    arr[i3 + 1] = y;
+                    arr[i3 + 2] = z;
+                }
+            }
+            else if (type === 'saturn') {
+                // 土星形状 - 完美球体 + 圆环
+                // 增加土星球体粒子数量，使其超过土星环
+                const sphereCount = Math.floor(count * 0.6);
+                const ringCount = count - sphereCount;
+                const sphereRadius = 2.5; // 缩小土星球体半径
+                
+                // 星球主体 - 内部和表面都有粒子分布
+                for (let i = 0; i < sphereCount; i++) {
+                    const i3 = i * 3;
+                    
+                    // 生成随机半径（从0到sphereRadius）
+                    // 使用立方根以确保内部均匀分布
+                    const radius = sphereRadius * Math.pow(Math.random(), 1/3);
+                    
+                    // 生成随机角度
+                    const theta = Math.random() * Math.PI * 2; // 方位角
+                    const phi = Math.acos(2 * Math.random() - 1); // 极角
+                    
+                    // 转换为笛卡尔坐标系
+                    const x = radius * Math.sin(phi) * Math.cos(theta);
+                    const y = radius * Math.sin(phi) * Math.sin(theta);
+                    const z = radius * Math.cos(phi);
+                    
+                    arr[i3] = x;
+                    arr[i3 + 1] = y;
+                    arr[i3 + 2] = z;
+                }
+                
+                // 环 - 均匀分布的圆环，与土星之间有明显空白
+                // 缩小环的内外半径，保持与土星球体的比例
+                const innerRadius = 4.0;
+                const outerRadius = 6.5;
+                const ringWidth = outerRadius - innerRadius;
+                
+                // 确保粒子均匀分布在整个360度圆环上
+                for (let i = 0; i < ringCount; i++) {
+                    const idx = sphereCount + i;
+                    const i3 = idx * 3;
+                    
+                    // 均匀的角度分布（0到2π）
+                    const angle = (i / ringCount) * Math.PI * 2;
+                    // 均匀的半径分布
+                    const dist = innerRadius + (Math.random() * ringWidth);
+                    
+                    // 计算x和z坐标（使用局部变量，避免作用域冲突）
+                    const tx = Math.cos(angle) * dist;
+                    const ty = (Math.random() - 0.5) * 0.08;
+                    const tz = Math.sin(angle) * dist;
+                    
+                    arr[i3] = tx;
+                    arr[i3 + 1] = ty;
+                    arr[i3 + 2] = tz;
+                }
+            }
+            else if (type === 'sphere') {
+                // 球体 - 斐波那契球面分布
+                const spherePoints = fibonacciSphere(count, 5); // 缩小球体半径
+                for (let i = 0; i < count; i++) {
+                    const i3 = i * 3;
+                    arr[i3] = spherePoints[i].x;
+                    arr[i3 + 1] = spherePoints[i].y;
+                    arr[i3 + 2] = spherePoints[i].z;
+                }
+            }
+            else if (type === 'fireworks') {
+                // 烟花爆炸效果 - 均匀球面分布
+                const spherePoints = fibonacciSphere(count, 8); // 缩小烟花基础半径
+                for (let i = 0; i < count; i++) {
+                    const i3 = i * 3;
+                    const randomRadius = 3 + Math.random() * 4; // 缩小烟花爆炸半径
+                    arr[i3] = spherePoints[i].x * (randomRadius / 8);
+                    arr[i3 + 1] = spherePoints[i].y * (randomRadius / 8);
+                    arr[i3 + 2] = spherePoints[i].z * (randomRadius / 8);
+                }
+            }
+            else if (type === 'galaxy') {
+                // 星系螺旋 - 对数螺旋
+                const arms = 2;
+                for (let i = 0; i < count; i++) {
+                    const i3 = i * 3;
+                    // 随机分配粒子到不同的旋臂
+                    const arm = Math.floor(Math.random() * arms);
+                    // 随机角度，确保均匀分布
+                    const angle = Math.random() * Math.PI * 6 + arm * (Math.PI / arms);
+                    // 对数螺旋半径
+                    const radius = 1.5 + Math.random() * 6; // 缩小螺旋半径
+                    // 螺旋位移
+                    const displacement = (Math.random() - 0.5) * 1.5; // 缩小螺旋位移
+                    const x = (radius + displacement) * Math.cos(angle);
+                    const z = (radius + displacement) * Math.sin(angle);
+                    // 星系厚度
+                    const y = (Math.random() - 0.5) * 1.5; // 缩小星系厚度
+                    arr[i3] = x;
+                    arr[i3 + 1] = y;
+                    arr[i3 + 2] = z;
+                }
+            }
+        }
+
+        // --- 核心动画循环 ---
+        function animate() {
+            requestAnimationFrame(animate);
+
+            const time = clock.getElapsedTime();
+            const positions = geometry.attributes.position.array;
+
+            // 握拳越紧 (handOpenFactor -> 0)，粒子越趋向形状
+            // 手越开 (handOpenFactor -> 1)，粒子越趋向飞雪
+
+            for (let i = 0; i < CONFIG.particleCount; i++) {
+                const i3 = i * 3;
+
+                // 1. 获取 "形态" 目标位置
+                let tx_shape = shapePositions[i3];
+                let ty_shape = shapePositions[i3 + 1];
+                let tz_shape = shapePositions[i3 + 2];
+
+                // 2. 为 "形态" 增加微小躁动 (Alive Effect)
+                // 只有当聚合成形时，躁动才明显
+                if (handOpenFactor < 0.5) {
+                    const noiseX = Math.sin(time * 2 + i * 0.1) * CONFIG.noiseStrength;
+                    const noiseY = Math.cos(time * 1.5 + i * 0.15) * CONFIG.noiseStrength;
+                    const noiseZ = Math.sin(time * 1.2 + i * 0.2) * CONFIG.noiseStrength;
+                    tx_shape += noiseX;
+                    ty_shape += noiseY;
+                    tz_shape += noiseZ;
+                }
+
+                // 3. 获取 "飞雪" 目标位置
+                let tx_snow = snowPositions[i3];
+                let ty_snow = snowPositions[i3 + 1];
+                let tz_snow = snowPositions[i3 + 2];
+
+                // 给飞雪增加缓慢的漂浮感
+                if (handOpenFactor > 0.5) {
+                    ty_snow -= (time * 0.5) % 10; // 向下飘落
+                    tx_snow += Math.sin(time * 0.5 + i * 0.01) * 0.2; // 左右飘动
+                    tz_snow += Math.cos(time * 0.5 + i * 0.01) * 0.2; // 前后飘动
+                }
+
+                // 4. 混合目标 (根据手势混合)
+                // 使用平滑的缓动函数使过渡更自然
+                const smoothFactor = Math.pow(handOpenFactor, 1.5);
+                const finalTx = tx_shape * (1 - smoothFactor) + tx_snow * smoothFactor;
+                const finalTy = ty_shape * (1 - smoothFactor) + ty_snow * smoothFactor;
+                const finalTz = tz_shape * (1 - smoothFactor) + tz_snow * smoothFactor;
+
+                // 5. 移动粒子 (Lerp)
+                const speed = CONFIG.lerpSpeed * (0.8 + Math.random() * 0.4);
+                positions[i3] += (finalTx - positions[i3]) * speed;
+                positions[i3 + 1] += (finalTy - positions[i3 + 1]) * speed;
+                positions[i3 + 2] += (finalTz - positions[i3 + 2]) * speed;
+            }
+
+            // 强制更新几何体位置属性
+            geometry.attributes.position.needsUpdate = true;
+            geometry.computeBoundingSphere();
+
+            // 只有在聚合状态下旋转整个系统
+            const rotationSpeed = handOpenFactor < 0.8 ? 0.002 : 0.0005;
+            particleSystem.rotation.y += rotationSpeed;
+            
+            // 在接近聚合状态时添加轻微的上下浮动
+            if (handOpenFactor < 0.3) {
+                particleSystem.position.y = Math.sin(time * 0.5) * 0.1;
+            }
+
+            controls.update();
+            composer.render();
+        }
+
+        function onWindowResize() {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            composer.setSize(window.innerWidth, window.innerHeight);
+        }
+
+        // --- UI 交互设置 ---
+        function initUI() {
+            // 粒子模型选择器
+            const shapeSelector = document.getElementById('shape-selector');
+            shapeSelector.addEventListener('change', (e) => {
+                CONFIG.currentShape = e.target.value;
+                generateTargetShape(CONFIG.currentShape);
+            });
+
+            // 颜色选择器
+            const colorPicker = document.getElementById('color-picker');
+            colorPicker.addEventListener('input', (e) => {
+                CONFIG.color = e.target.value;
+                updateParticleColors();
+            });
+
+            // 粒子数量滑块
+            const particleCountSlider = document.getElementById('particle-count');
+            const particleCountValue = document.getElementById('particle-count-value');
+            particleCountSlider.addEventListener('input', (e) => {
+                const newCount = parseInt(e.target.value);
+                particleCountValue.textContent = newCount.toLocaleString();
+                CONFIG.particleCount = newCount;
+                recreateParticles();
+            });
+
+            // 粒子大小滑块
+            const particleSizeSlider = document.getElementById('particle-size');
+            const particleSizeValue = document.getElementById('particle-size-value');
+            particleSizeSlider.addEventListener('input', (e) => {
+                const newSize = parseFloat(e.target.value);
+                particleSizeValue.textContent = newSize.toFixed(2);
+                particleSystem.material.size = newSize;
+            });
+
+            // 发光强度滑块
+            const bloomSlider = document.getElementById('bloom-strength');
+            const bloomValue = document.getElementById('bloom-value');
+            bloomSlider.addEventListener('input', (e) => {
+                const newStrength = parseFloat(e.target.value);
+                bloomValue.textContent = newStrength.toFixed(1);
+                composer.passes[1].strength = newStrength;
+            });
+
+            // 校准按钮
+            const calibrateBtn = document.getElementById('calibrate-btn');
+            calibrateBtn.addEventListener('click', () => {
+                alert('请张开手掌和握紧拳头各保持3秒，系统将自动校准手势识别范围。');
+            });
+
+            // 全屏按钮
+            const fullscreenBtn = document.getElementById('fullscreen-btn');
+            fullscreenBtn.addEventListener('click', toggleFullscreen);
+        }
+
+        // --- 手势控制逻辑（使用本地后端） ---
+        async function fetchGestureData() {
+            try {
+                const response = await fetch(`${CONFIG.serverUrl}/gesture_data`);
+                if (!response.ok) throw new Error('服务器响应错误');
+                
+                const data = await response.json();
+                lastGestureData = data;
+                
+                // 更新手势状态
+                updateGestureUI(data);
+                
+                // 更新粒子系统
+                if (data.hand_detected) {
+                    handOpenFactor = data.hand_openness;
+                } else {
+                    // 没有检测到手时，缓慢回到聚合形态（握拳状态）
+                    handOpenFactor += (0.0 - handOpenFactor) * 0.05;
+                }
+                
+                isServerConnected = true;
+                
+            } catch (error) {
+                console.error('获取手势数据失败:', error);
+                isServerConnected = false;
+                updateGestureUI({ hand_detected: false, hand_openness: 0 });
+            }
+        }
+
+        function updateGestureUI(data) {
+            const connectionIndicator = document.getElementById('connection-indicator');
+            const connectionStatus = document.getElementById('connection-status');
+            const handIndicator = document.getElementById('hand-indicator');
+            const handStatus = document.getElementById('hand-status');
+            const opennessIndicator = document.getElementById('openness-indicator');
+            const opennessValue = document.getElementById('openness-value');
+
+            // 更新连接状态
+            if (isServerConnected) {
+                connectionIndicator.style.background = '#00ff00';
+                connectionIndicator.style.boxShadow = '0 0 8px #00ff00';
+                connectionStatus.textContent = '已连接';
+                connectionStatus.style.color = '#00ff00';
+            } else {
+                connectionIndicator.style.background = '#ff0000';
+                connectionIndicator.style.boxShadow = '0 0 8px #ff0000';
+                connectionStatus.textContent = '断开';
+                connectionStatus.style.color = '#ff0000';
+            }
+
+            // 更新手势检测状态
+            if (data.hand_detected) {
+                handIndicator.style.background = '#00ffff';
+                handIndicator.style.boxShadow = '0 0 8px #00ffff';
+                handStatus.textContent = '检测中';
+                handStatus.style.color = '#00ffff';
+            } else {
+                handIndicator.style.background = '#666';
+                handIndicator.style.boxShadow = 'none';
+                handStatus.textContent = '未检测';
+                handStatus.style.color = '#666';
+            }
+
+            // 更新手掌张开度
+            const openness = data.hand_openness || 0;
+            opennessValue.textContent = openness.toFixed(2);
+            
+            // 根据张开度改变指示器颜色
+            if (openness > 0.6) {
+                opennessIndicator.style.background = '#00ffff';
+                opennessIndicator.style.boxShadow = '0 0 8px #00ffff';
+            } else if (openness < 0.4) {
+                opennessIndicator.style.background = '#ffaa00';
+                opennessIndicator.style.boxShadow = '0 0 8px #ffaa00';
+            } else {
+                opennessIndicator.style.background = '#ffff00';
+                opennessIndicator.style.boxShadow = '0 0 8px #ffff00';
+            }
+        }
+
+        // --- 粒子系统辅助函数 ---
+        function updateParticleColors() {
+            const colorAttribute = geometry.attributes.color;
+            const colors = colorAttribute.array;
+            const baseColor = new THREE.Color(CONFIG.color);
+            
+            for (let i = 0; i < CONFIG.particleCount; i++) {
+                colors[i * 3] = baseColor.r;
+                colors[i * 3 + 1] = baseColor.g;
+                colors[i * 3 + 2] = baseColor.b;
+            }
+            colorAttribute.needsUpdate = true;
+        }
+
+        function recreateParticles() {
+            // 移除旧的粒子系统
+            if (particleSystem) {
+                scene.remove(particleSystem);
+                particleSystem.geometry.dispose();
+                particleSystem.material.dispose();
+            }
+            
+            // 重新初始化位置数组以匹配新的粒子数量
+            const count = CONFIG.particleCount;
+            shapePositions = new Float32Array(count * 3);
+            snowPositions = new Float32Array(count * 3);
+            
+            // 重新生成雪花位置
+            for (let i = 0; i < count; i++) {
+                snowPositions[i * 3] = (Math.random() - 0.5) * 120;
+                snowPositions[i * 3 + 1] = (Math.random() - 0.5) * 80;
+                snowPositions[i * 3 + 2] = (Math.random() - 0.5) * 60;
+            }
+            
+            // 重新生成当前形状
+            generateTargetShape(CONFIG.currentShape);
+            
+            // 创建新的粒子系统
+            createParticles();
+        }
+
+        // --- 全屏控制 ---
+        function toggleFullscreen() {
+            if (!document.fullscreenElement) {
+                document.documentElement.requestFullscreen().catch(err => {
+                    console.error('全屏模式错误:', err);
+                });
+            } else {
+                if (document.exitFullscreen) {
+                    document.exitFullscreen();
+                }
+            }
+        }
+
+        // --- 键盘控制 ---
+        function initKeyboardControls() {
+            document.addEventListener('keydown', (event) => {
+                if (event.key.toLowerCase() === 'h') {
+                    toggleUI();
+                }
+            });
+        }
+
+        function toggleUI() {
+            const controlPanel = document.getElementById('control-panel');
+            const gestureStatus = document.getElementById('gesture-status');
+            const fullscreenBtn = document.querySelector('.btn-fullscreen');
+            const uiHint = document.getElementById('ui-hint');
+            
+            if (controlPanel.style.display !== 'none') {
+                // 隐藏UI
+                controlPanel.style.display = 'none';
+                gestureStatus.style.display = 'none';
+                fullscreenBtn.style.display = 'none';
+                uiHint.textContent = '按 H 键显示界面';
+                
+                // 3秒后自动隐藏提示
+                setTimeout(() => {
+                    uiHint.style.opacity = '0';
+                }, 3000);
+            } else {
+                // 显示UI
+                controlPanel.style.display = 'block';
+                gestureStatus.style.display = 'block';
+                fullscreenBtn.style.display = 'flex';
+                uiHint.textContent = '按 H 键隐藏界面';
+                uiHint.style.opacity = '1';
+                
+                // 3秒后自动隐藏提示
+                setTimeout(() => {
+                    uiHint.style.opacity = '0';
+                }, 3000);
+            }
+        }
+
+        // --- 启动系统 ---
+        function startSystem() {
+            // 初始化Three.js
+            init();
+            
+            // 初始化UI交互
+            initUI();
+            
+            // 初始化键盘控制
+            initKeyboardControls();
+            
+            // 启动手势数据轮询
+            gestureUpdateInterval = setInterval(fetchGestureData, 100); // 每100ms更新一次
+            
+            // 隐藏加载界面
+            setTimeout(() => {
+                const loader = document.getElementById('loader');
+                loader.style.opacity = '0';
+                setTimeout(() => loader.style.display = 'none', 500);
+            }, 2000);
+        }
+
+        // 启动系统
+        startSystem();
+
+    </script>
+</body>
+</html>
